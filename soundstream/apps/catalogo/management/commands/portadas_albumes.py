@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.db.models import Q
 
 from apps.catalogo.models import Album
+from apps.common.db import sp_exec
 
 
 def normaliza(texto):
@@ -65,8 +66,7 @@ class Command(BaseCommand):
         for album in qs:
             portada = buscar_portada(album.titulo, album.artista.nombre)
             if portada:
-                album.portada = portada
-                album.save(update_fields=['portada'])
+                sp_exec('[Catalogo].[usp_Album_ActualizarPortada]', [album.pk, portada])
                 ok += 1
                 self.stdout.write(f'  OK  {album.titulo}  ({album.artista.nombre})')
             else:

@@ -7,14 +7,16 @@ Vistas de Catalogo:
 from datetime import time
 
 from django.contrib import messages
-from django.db import IntegrityError
+from django.db import IntegrityError, DatabaseError
 from django.db.models import Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
+from apps.common.db import sp_exec, sp_scalar
 from apps.usuarios.auth import get_usuario, admin_required
+from .deezer import buscar_track
 from .forms import ArtistaForm, AlbumForm, CancionForm
 from .models import Artista, Album, Cancion
 
@@ -42,29 +44,58 @@ def detalle_album(request, pk):
 
 @require_http_methods(['POST'])
 def reproducir_cancion(request, pk):
-    """CRUD: incrementa numReproducciones e inserta una Reproduccion real."""
-    from apps.operacion.models import Reproduccion
-
+    """CRUD via stored procedures: incrementa numReproducciones e inserta una
+    Reproduccion real. Las escrituras pasan por objetos programables."""
     usuario = get_usuario(request)
     if usuario is None:
         return JsonResponse({'ok': False, 'error': 'login'}, status=401)
 
     cancion = get_object_or_404(Cancion, pk=pk)
-    cancion.num_reproducciones = (cancion.num_reproducciones or 0) + 1
-    cancion.save(update_fields=['num_reproducciones'])
 
-    Reproduccion.objects.create(
-        usuario=usuario,
-        cancion=cancion,
-        fecha=timezone.now(),
-        tiempo_escuchado=cancion.duracion or time(0, 3, 0),
-        pais_origen=(usuario.pais or 'Ecuador'),
-    )
+    sp_exec('[Catalogo].[usp_Cancion_IncrementarReproducciones]', [cancion.pk])
+    sp_exec('[Operacion].[usp_Reproduccion_Insert]', [
+        timezone.now().replace(tzinfo=None),
+        cancion.duracion or time(0, 3, 0),
+        usuario.pais or 'Ecuador',
+        usuario.pk,
+        cancion.pk,
+    ])
 
     return JsonResponse({
         'ok': True,
         'cancion': cancion.titulo,
-        'reproducciones': cancion.num_reproducciones,
+        'reproducciones': (cancion.num_reproducciones or 0) + 1,
+    })
+
+
+def preview_cancion(request, pk):
+    """Resuelve la preview de Deezer EN VIVO al momento de reproducir.
+
+    Las URLs de preview de Deezer caducan, asi que en cada play se pide una
+    fresca y se cachea en la BD. Asi la cancion siempre se puede reproducir.
+    Si no hay internet o Deezer no responde, cae a la preview ya guardada.
+    """
+    cancion = get_object_or_404(
+        Cancion.objects.select_related('album__artista'), pk=pk)
+
+    track = buscar_track(cancion.titulo, cancion.album.artista.nombre)
+    preview = (track or {}).get('preview')
+
+    if preview:
+        nueva_duracion = None
+        segundos = int((track.get('duration') or 0))
+        if 0 < segundos < 3600:
+            nueva_duracion = time(0, segundos // 60, segundos % 60)
+        sp_exec('[Catalogo].[usp_Cancion_ActualizarPreview]',
+                [cancion.pk, preview, nueva_duracion])
+    else:
+        # Sin internet / sin coincidencia: usar lo que ya estaba guardado.
+        preview = cancion.preview or ''
+
+    return JsonResponse({
+        'ok': bool(preview),
+        'preview': preview,
+        'cancion': cancion.titulo,
     })
 
 
@@ -108,7 +139,13 @@ def artista_form(request, pk=None):
     if request.method == 'POST':
         form = ArtistaForm(request.POST, instance=instancia)
         if form.is_valid():
-            form.save()
+            d = form.cleaned_data
+            datos = [d['nombre'], d['biografia'] or None, d['foto'] or None,
+                     d['discografica'].pk]
+            if instancia:
+                sp_exec('[Catalogo].[usp_Artista_Update]', [instancia.pk] + datos)
+            else:
+                sp_scalar('[Catalogo].[usp_Artista_Insert]', datos)
             messages.success(request, 'Artista guardado correctamente.')
             return redirect('catalogo:gestion_artistas')
     else:
@@ -122,11 +159,11 @@ def artista_form(request, pk=None):
 @admin_required
 @require_http_methods(['POST'])
 def artista_eliminar(request, pk):
-    artista = get_object_or_404(Artista, pk=pk)
+    get_object_or_404(Artista, pk=pk)
     try:
-        artista.delete()
+        sp_exec('[Catalogo].[usp_Artista_Delete]', [pk])
         messages.success(request, 'Artista eliminado.')
-    except IntegrityError:
+    except (IntegrityError, DatabaseError):
         messages.error(request, 'No se puede eliminar: el artista tiene albumes u otros datos asociados.')
     return redirect('catalogo:gestion_artistas')
 
@@ -158,7 +195,13 @@ def album_form(request, pk=None):
     if request.method == 'POST':
         form = AlbumForm(request.POST, instance=instancia)
         if form.is_valid():
-            form.save()
+            d = form.cleaned_data
+            datos = [d['titulo'], d['fecha_lanzamiento'], d['portada'] or None,
+                     d['artista'].pk]
+            if instancia:
+                sp_exec('[Catalogo].[usp_Album_Update]', [instancia.pk] + datos)
+            else:
+                sp_scalar('[Catalogo].[usp_Album_Insert]', datos)
             messages.success(request, 'Album guardado correctamente.')
             return redirect('catalogo:gestion_albumes')
     else:
@@ -172,11 +215,11 @@ def album_form(request, pk=None):
 @admin_required
 @require_http_methods(['POST'])
 def album_eliminar(request, pk):
-    album = get_object_or_404(Album, pk=pk)
+    get_object_or_404(Album, pk=pk)
     try:
-        album.delete()
+        sp_exec('[Catalogo].[usp_Album_Delete]', [pk])
         messages.success(request, 'Album eliminado.')
-    except IntegrityError:
+    except (IntegrityError, DatabaseError):
         messages.error(request, 'No se puede eliminar: el album tiene canciones asociadas.')
     return redirect('catalogo:gestion_albumes')
 
@@ -211,7 +254,15 @@ def cancion_form(request, pk=None):
     if request.method == 'POST':
         form = CancionForm(request.POST, instance=instancia)
         if form.is_valid():
-            form.save()
+            d = form.cleaned_data
+            if instancia:
+                sp_exec('[Catalogo].[usp_Cancion_Update]', [
+                    instancia.pk, d['titulo'], d['duracion'],
+                    d['calidad_audio'], d['album'].pk])
+            else:
+                sp_scalar('[Catalogo].[usp_Cancion_Insert]', [
+                    d['titulo'], d['duracion'], d['calidad_audio'],
+                    0, None, d['album'].pk])
             messages.success(request, 'Cancion guardada correctamente.')
             return redirect('catalogo:gestion_canciones')
     else:
@@ -225,10 +276,10 @@ def cancion_form(request, pk=None):
 @admin_required
 @require_http_methods(['POST'])
 def cancion_eliminar(request, pk):
-    cancion = get_object_or_404(Cancion, pk=pk)
+    get_object_or_404(Cancion, pk=pk)
     try:
-        cancion.delete()
+        sp_exec('[Catalogo].[usp_Cancion_Delete]', [pk])
         messages.success(request, 'Cancion eliminada.')
-    except IntegrityError:
+    except (IntegrityError, DatabaseError):
         messages.error(request, 'No se puede eliminar: la cancion tiene reproducciones u otros datos asociados.')
     return redirect('catalogo:gestion_canciones')

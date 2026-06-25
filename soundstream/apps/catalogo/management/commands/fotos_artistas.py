@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.db.models import Q
 
 from apps.catalogo.models import Artista
+from apps.common.db import sp_exec
 
 
 def normaliza(texto):
@@ -57,8 +58,7 @@ class Command(BaseCommand):
                 (a for a in resultados if normaliza(a['name']) == normaliza(artista.nombre)),
                 resultados[0])
             foto = elegido.get('picture_xl') or elegido.get('picture_big') or elegido.get('picture')
-            artista.foto = foto
-            artista.save(update_fields=['foto'])
+            sp_exec('[Catalogo].[usp_Artista_ActualizarFoto]', [artista.pk, foto])
             ok += 1
             self.stdout.write(f'  OK  {artista.nombre}  ->  {elegido["name"]}')
 

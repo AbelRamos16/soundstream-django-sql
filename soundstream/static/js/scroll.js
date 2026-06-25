@@ -168,37 +168,127 @@
         }
     }
 
-    // ------------ Play song (preview real de 30s) ------------
+    // ------------ Reproductor persistente (mini-player) ------------
     const audio = document.getElementById('reproductor-audio');
+    const bar = document.getElementById('player-bar');
+    const elTitulo = document.getElementById('player-title');
+    const elArtista = document.getElementById('player-artist');
+    const elToggle = document.getElementById('player-toggle');
+    const elClose = document.getElementById('player-close');
+    const elCur = document.getElementById('player-cur');
+    const elDur = document.getElementById('player-dur');
+    const elTrack = document.getElementById('player-track');
+    const elFill = document.getElementById('player-fill');
     let botonActual = null;
+
+    function fmt(seg) {
+        if (!isFinite(seg) || seg < 0) seg = 0;
+        const m = Math.floor(seg / 60), s = Math.floor(seg % 60);
+        return m + ':' + (s < 10 ? '0' + s : s);
+    }
+
+    function pintarToggle() {
+        const sonando = audio && !audio.paused && audio.src;
+        if (elToggle) {
+            elToggle.innerHTML = sonando ? '&#9208;' : '&#9654;';  // pausa / play
+            elToggle.classList.toggle('play', !sonando);
+        }
+        if (bar) bar.classList.toggle('playing', !!sonando);
+        if (botonActual) botonActual.classList.toggle('playing', !!sonando);
+    }
 
     function detener() {
         if (audio) audio.pause();
-        if (botonActual) { botonActual.classList.remove('playing'); botonActual = null; }
+        if (botonActual) botonActual.classList.remove('playing', 'loading');
+        if (bar) bar.classList.remove('playing');
+        pintarToggle();
     }
-    if (audio) audio.addEventListener('ended', detener);
+
+    if (audio) {
+        audio.addEventListener('ended', function () {
+            if (botonActual) botonActual.classList.remove('playing');
+            if (elFill) elFill.style.width = '0%';
+            pintarToggle();
+        });
+        audio.addEventListener('timeupdate', function () {
+            if (audio.duration && elFill) {
+                elFill.style.width = (audio.currentTime / audio.duration * 100) + '%';
+            }
+            if (elCur) elCur.textContent = fmt(audio.currentTime);
+        });
+        audio.addEventListener('loadedmetadata', function () {
+            if (elDur) elDur.textContent = fmt(audio.duration);
+        });
+        audio.addEventListener('play', pintarToggle);
+        audio.addEventListener('pause', pintarToggle);
+    }
+
+    if (elToggle) elToggle.addEventListener('click', function () {
+        if (!audio || !audio.src) return;
+        if (audio.paused) audio.play(); else audio.pause();
+    });
+    if (elClose) elClose.addEventListener('click', function () {
+        detener();
+        botonActual = null;
+        if (bar) bar.classList.remove('visible');
+    });
+    if (elTrack) elTrack.addEventListener('click', function (e) {
+        if (!audio || !audio.duration) return;
+        const rect = elTrack.getBoundingClientRect();
+        audio.currentTime = ((e.clientX - rect.left) / rect.width) * audio.duration;
+    });
+
+    // Pide a Deezer una preview fresca (las URLs guardadas caducan). Si falla
+    // -por falta de internet- cae a la preview que venia en el boton.
+    async function previewFresca(btn) {
+        const playUrl = btn.dataset.playSong;
+        if (playUrl) {
+            try {
+                const r = await fetch(playUrl.replace('/play/', '/preview/'));
+                const data = await r.json();
+                if (data.preview) return data.preview;
+            } catch (_) { /* sin red: usar la guardada */ }
+        }
+        return btn.dataset.preview || '';
+    }
 
     document.querySelectorAll('[data-play-song]').forEach((btn) => {
         btn.addEventListener('click', async () => {
-            const preview = btn.dataset.preview;
+            // Si es la cancion actual -> alternar play/pausa
+            if (botonActual === btn && audio && audio.src) {
+                if (audio.paused) audio.play(); else audio.pause();
+                return;
+            }
 
-            // Si ya esta sonando esta cancion -> pausar
-            if (botonActual === btn) { detener(); return; }
+            detener();
+            botonActual = btn;
+
+            // Muestra la barra con la info de la cancion y el estado de carga.
+            if (elTitulo) elTitulo.textContent = btn.dataset.titulo || 'Reproduciendo';
+            if (elArtista) elArtista.textContent = btn.dataset.artista || '';
+            if (elFill) elFill.style.width = '0%';
+            if (elCur) elCur.textContent = '0:00';
+            if (bar) bar.classList.add('visible');
+            btn.classList.add('loading');
+
+            const preview = await previewFresca(btn);
+            btn.classList.remove('loading');
 
             // Reproducir la preview (si hay y el navegador soporta audio)
             if (audio && preview) {
-                detener();
                 audio.src = preview;
                 audio.load();
                 audio.play().then(() => {
                     btn.classList.add('playing');
-                    botonActual = btn;
+                    pintarToggle();
                 }).catch((err) => {
                     flashToast('Error de audio: ' + (err.message || err.name));
                 });
+            } else if (!preview) {
+                flashToast('Sin audio de muestra disponible.');
             }
 
-            // Registrar la reproduccion en la BD (CRUD)
+            // Registrar la reproduccion en la BD (CRUD via stored procedure)
             const url = btn.dataset.playSong;
             if (!url) return;
             try {
@@ -208,9 +298,7 @@
                     headers: { 'X-CSRFToken': csrf || '' },
                 });
                 const data = await r.json();
-                if (data.ok) {
-                    flashToast(preview ? `Reproduciendo: ${data.cancion}` : `Sin audio de muestra: ${data.cancion}`);
-                } else {
+                if (!data.ok) {
                     flashToast('Inicia sesion para guardar tu reproduccion.');
                 }
             } catch (_) {

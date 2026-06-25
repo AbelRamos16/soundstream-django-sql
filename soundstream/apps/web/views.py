@@ -12,7 +12,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from apps.catalogo.models import Artista, Album, Cancion
-from apps.operacion.models import Suscripcion, Pago
+from apps.common.db import sp_exec, sp_scalar
 from apps.usuarios.auth import (autenticar, login_usuario, logout_usuario,
                                 usuario_required, get_usuario)
 from .forms import ContratarForm
@@ -172,30 +172,17 @@ def contratar_plan(request, plan):
             metodo = None
 
         hoy = timezone.localdate()
-        # Vence la suscripcion activa anterior (un solo plan activo a la vez).
-        Suscripcion.objects.filter(usuario=usuario, estado='Activa').update(estado='Vencida')
-        suscripcion = Suscripcion.objects.create(
-            usuario=usuario,
-            tipo_plan=info['nombre'],
-            fecha_inicio=hoy,
-            fecha_fin=hoy + timedelta(days=30),
-            estado='Activa',
-        )
-        # Con managed=False, segun la version de mssql-django/Python, el insert
-        # no siempre devuelve el PK autogenerado. Si falta, lo recuperamos.
-        if not suscripcion.pk:
-            suscripcion = (Suscripcion.objects
-                           .filter(usuario=usuario, estado='Activa',
-                                   tipo_plan=info['nombre'], fecha_inicio=hoy)
-                           .order_by('-id_suscripcion').first())
+        # Escrituras via objetos programables (stored procedures).
+        # 1) Vence la suscripcion activa anterior (un solo plan activo a la vez).
+        sp_exec('[Operacion].[usp_Suscripcion_VencerActivas]', [usuario.pk])
+        # 2) Crea la nueva suscripcion y recupera su ID (SCOPE_IDENTITY en el SP).
+        id_suscripcion = sp_scalar('[Operacion].[usp_Suscripcion_Insert]', [
+            info['nombre'], hoy, hoy + timedelta(days=30), 'Activa', usuario.pk])
         if es_pago:
-            Pago.objects.create(
-                suscripcion=suscripcion,
-                monto=info['precio'],
-                fecha_pago=timezone.now(),
-                metodo_pago=metodo,
-                resultado='Aprobado',
-            )
+            # 3) Registra el pago asociado a la suscripcion.
+            sp_exec('[Operacion].[usp_Pago_Insert]', [
+                info['precio'], timezone.now().replace(tzinfo=None), metodo,
+                'Aprobado', id_suscripcion])
             messages.success(request, f'Pago aprobado. Plan {info["nombre"]} activado.')
         else:
             messages.success(request, 'Plan Free activado.')

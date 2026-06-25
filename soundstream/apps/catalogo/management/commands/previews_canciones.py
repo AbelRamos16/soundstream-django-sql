@@ -7,43 +7,14 @@ Deezer y la guarda en Catalogo.Cancion.preview. Tambien corrige la duracion
 No requiere API key.
 """
 
-import json
-import unicodedata
-import urllib.parse
-import urllib.request
 from datetime import time
 
 from django.core.management.base import BaseCommand
 from django.db.models import Q
 
+from apps.catalogo.deezer import buscar_track
 from apps.catalogo.models import Cancion
-
-
-def normaliza(texto):
-    t = unicodedata.normalize('NFD', texto or '')
-    t = ''.join(c for c in t if unicodedata.category(c) != 'Mn')
-    return t.lower().strip()
-
-
-def buscar_track(titulo, artista):
-    consultas = [
-        f'artist:"{artista}" track:"{titulo}"',
-        f'track:"{titulo}"',
-        f'{artista} {titulo}',
-    ]
-    for consulta in consultas:
-        url = 'https://api.deezer.com/search/track?' + urllib.parse.urlencode(
-            {'q': consulta, 'limit': 5})
-        try:
-            with urllib.request.urlopen(url, timeout=15) as resp:
-                resultados = json.load(resp).get('data', [])
-        except Exception:
-            resultados = []
-        if resultados:
-            return next(
-                (t for t in resultados if normaliza(t['title']) == normaliza(titulo)),
-                resultados[0])
-    return None
+from apps.common.db import sp_exec
 
 
 class Command(BaseCommand):
@@ -66,11 +37,12 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f'  sin preview: {cancion.titulo}'))
                 continue
 
-            cancion.preview = track['preview']
+            nueva_duracion = None
             segundos = int(track.get('duration') or 0)
             if 0 < segundos < 3600:
-                cancion.duracion = time(0, segundos // 60, segundos % 60)
-            cancion.save(update_fields=['preview', 'duracion'])
+                nueva_duracion = time(0, segundos // 60, segundos % 60)
+            sp_exec('[Catalogo].[usp_Cancion_ActualizarPreview]',
+                    [cancion.pk, track['preview'], nueva_duracion])
             ok += 1
             self.stdout.write(f'  OK  {cancion.titulo}  ({cancion.album.artista.nombre})')
 

@@ -7,6 +7,7 @@ urlpatterns = [
     path('artistas/<int:pk>/', views.detalle_artista, name='artista_detalle'),
     path('albumes/<int:pk>/', views.detalle_album, name='album_detalle'),
     path('canciones/<int:pk>/play/', views.reproducir_cancion, name='reproducir'),
+    path('canciones/<int:pk>/preview/', views.preview_cancion, name='preview'),
 
     # Panel de administracion (CRUD del catalogo, solo admin)
     path('gestion/', views.gestion_panel, name='gestion_panel'),

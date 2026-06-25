@@ -51,31 +51,59 @@ sqlcmd -S "localhost\SQLEXPRESS" -E -C -d SoundStreamDB -i cambios_bd.sql
 
 Cambia `localhost\SQLEXPRESS` por **tu** instancia.
 
-### 3. Configurar la conexion a la BD
+### 3. Configurar la conexion a la BD (archivo JSON, sin credenciales en el codigo)
 
-Edita `soundstream/soundstream/settings.py` en la seccion `DATABASES` y ajusta
-`HOST` y la autenticacion segun tu maquina. Algunos ejemplos:
+Por seguridad, los datos de conexion **no** van en `settings.py`: se leen de un
+archivo JSON externo que **no se versiona** (`db_config.json`, ignorado en
+`.gitignore`). Copia la plantilla y ajusta tus datos:
 
-```python
-# Autenticacion de Windows en SQL Server Express:
-'HOST': r'localhost\SQLEXPRESS',
-'OPTIONS': {
-    'driver': 'ODBC Driver 17 for SQL Server',
-    'trusted_connection': 'yes',
-    'extra_params': 'TrustServerCertificate=yes;',
+```powershell
+cd soundstream
+copy db_config.example.json db_config.json   # luego edita db_config.json
+```
+
+Ejemplos de `db_config.json`:
+
+```jsonc
+// Autenticacion de Windows (SQL Server Express):
+{
+  "ENGINE": "mssql",
+  "NAME": "SoundStreamDB",
+  "HOST": "localhost\\SQLEXPRESS",
+  "OPTIONS": {
+    "driver": "ODBC Driver 17 for SQL Server",
+    "trusted_connection": "yes",
+    "extra_params": "TrustServerCertificate=yes;"
+  }
 }
 
-# LocalDB con login SQL:
-'HOST': r'(localdb)\MSSQLLocalDB',
-'USER': 'tu_login',
-'PASSWORD': 'tu_password',
-'OPTIONS': {
-    'driver': 'ODBC Driver 17 for SQL Server',
-    'extra_params': 'TrustServerCertificate=yes;',
+// LocalDB con login SQL:
+{
+  "ENGINE": "mssql",
+  "NAME": "SoundStreamDB",
+  "HOST": "(localdb)\\MSSQLLocalDB",
+  "USER": "tu_login",
+  "PASSWORD": "tu_password",
+  "OPTIONS": {
+    "driver": "ODBC Driver 17 for SQL Server",
+    "extra_params": "TrustServerCertificate=yes;"
+  }
 }
 ```
 
-### 4. Migrar y rellenar contenido (imagenes y audio)
+La ruta del archivo se puede sobreescribir con la variable de entorno
+`SOUNDSTREAM_DB_CONFIG`.
+
+### 4. Crear los objetos programables (stored procedures)
+
+Todas las escrituras de la app (INSERT/UPDATE/DELETE) pasan por procedimientos
+almacenados. Aplica el script (desde la raiz del repo):
+
+```powershell
+sqlcmd -S "localhost\SQLEXPRESS" -E -C -d SoundStreamDB -i objetos_programables.sql
+```
+
+### 5. Migrar y rellenar contenido (imagenes y audio)
 
 ```powershell
 cd soundstream
@@ -85,7 +113,7 @@ python manage.py portadas_albumes       # baja portadas de albumes
 python manage.py previews_canciones     # baja previews + corrige duraciones
 ```
 
-### 5. Arrancar
+### 6. Arrancar
 
 ```powershell
 python manage.py runserver
@@ -132,6 +160,7 @@ UPDATE Operacion.Usuario SET rol='admin' WHERE email='tu_correo@email.com';
 | `/operacion/historial/`      | Historial de reproducciones y pagos |
 | `/operacion/regalias/`       | Reporte de regalias por artista |
 | `/catalogo/gestion/`         | Panel admin: CRUD de Artistas, Albumes y Canciones |
+| `/reportes/`                 | Modulo de reportes (admin): top canciones/artistas, ingresos por plan, regalias, reproducciones por pais, suscripciones |
 
 ---
 
@@ -161,10 +190,24 @@ no tienen dato.
 
 ---
 
+## Arquitectura y seguridad (Fase 4)
+
+- **Conexion a la BD via JSON externo** (`db_config.json`): las credenciales no
+  estan en el codigo ni en el control de versiones.
+- **Objetos programables**: todas las escrituras (INSERT/UPDATE/DELETE) se hacen
+  invocando *stored procedures* (`objetos_programables.sql`), no SQL incrustado.
+  El helper `apps/common/db.py` los ejecuta con parametros (evita inyeccion).
+- **Modulo de Reportes** (`apps/reportes`): consultas analiticas de solo lectura,
+  accesibles solo para administradores.
+- **Reproductor persistente**: barra inferior con la cancion en curso, control
+  de play/pausa, barra de progreso y preview de Deezer siempre fresca.
+
 ## Notas
 
 - Las **fotos, portadas y audio** se sirven desde el CDN de Deezer; sin
   internet se ven los emojis de respaldo y los botones de play no suenan.
+- La **preview de audio** se resuelve en vivo contra Deezer al dar play (las
+  URLs caducan), de modo que las canciones siempre se puedan reproducir.
 - El **pago es simulado**: los datos de tarjeta solo se validan, **no se
   guardan**. Solo se guarda el metodo de pago en `Operacion.Pago`.
 - Las contrasenas de `Operacion.Usuario` estan en **texto plano** porque asi

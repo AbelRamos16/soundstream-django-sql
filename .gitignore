@@ -18,6 +18,10 @@ media/
 .env
 .env.local
 
+# Configuracion local de conexion a la BD (credenciales) - NO versionar.
+# Usar db_config.example.json como plantilla.
+db_config.json
+
 # Configuracion local de Claude / IDEs / SO
 .claude/
 .vscode/

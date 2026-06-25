@@ -28,7 +28,7 @@
                 </div>
                 <span class="quality {% if c.es_flac %}flac{% endif %}">{{ c.calidad_audio }}</span>
                 <span class="duration">{{ c.duracion_mmss }}</span>
-                <button class="play-mini" data-play-song="{% url 'catalogo:reproducir' c.pk %}" data-preview="{{ c.preview }}" aria-label="Reproducir">▶</button>
+                <button class="play-mini" data-play-song="{% url 'catalogo:reproducir' c.pk %}" data-preview="{{ c.preview }}" data-titulo="{{ c.titulo }}" data-artista="{{ c.album.artista.nombre }}" aria-label="Reproducir">▶</button>
             </div>
             {% empty %}
             <div class="track" style="padding: 40px; text-align: center; display: block;">

@@ -14,7 +14,7 @@
 </head>
 <body>
 
-<nav class="nav">
+<nav class="nav{% if usuario.es_admin %} nav-admin{% endif %}">
     <div class="container">
         <a href="{% url 'web:inicio' %}" class="brand">
             <span class="dot"></span> {{ BRAND.nombre }}
@@ -32,6 +32,7 @@
             {% if usuario %}
                 {% if usuario.es_admin %}
                 <a href="{% url 'catalogo:gestion_panel' %}" class="btn ghost" style="border-color: var(--accent); color: var(--accent);">Panel admin</a>
+                <a href="{% url 'reportes:panel' %}" class="btn ghost" style="border-color: var(--accent); color: var(--accent);">Reportes</a>
                 {% endif %}
                 <a href="{% url 'usuarios:mis_playlists' %}" class="btn ghost">Mis playlists</a>
                 <a href="{% url 'operacion:historial' %}" class="btn ghost">Historial</a>
@@ -102,7 +103,26 @@
     </div>
 </div>
 
-<audio id="reproductor-audio" preload="auto"></audio>
+<!-- Reproductor persistente (mini-player) -->
+<div id="player-bar" class="player-bar">
+    <div class="player-inner">
+        <div class="player-info">
+            <div class="player-eq" id="player-eq"><span></span><span></span><span></span><span></span></div>
+            <div class="player-meta">
+                <div class="player-title" id="player-title">Sin reproducir</div>
+                <div class="player-artist" id="player-artist"></div>
+            </div>
+        </div>
+        <button id="player-toggle" class="player-btn play" aria-label="Reproducir o pausar">&#9208;</button>
+        <div class="player-progress">
+            <span class="player-time" id="player-cur">0:00</span>
+            <div class="player-track" id="player-track"><div class="player-fill" id="player-fill"></div></div>
+            <span class="player-time" id="player-dur">0:30</span>
+        </div>
+        <button id="player-close" class="player-btn close" aria-label="Cerrar reproductor">&times;</button>
+    </div>
+    <audio id="reproductor-audio" preload="auto"></audio>
+</div>
 
 <script src="{% static 'js/scroll.js' %}" defer></script>
 <script>

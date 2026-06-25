@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 
 from apps.catalogo.models import Cancion
+from apps.common.db import sp_exec, sp_scalar
 from .auth import get_usuario, login_usuario, usuario_required
 from .forms import RegistroForm, PlaylistForm
 from .models import Playlist, CancionPlaylist
@@ -17,7 +18,11 @@ def registro(request):
     if request.method == 'POST':
         form = RegistroForm(request.POST)
         if form.is_valid():
-            usuario = form.save()
+            usuario = form.save(commit=False)
+            usuario.id_usuario = sp_scalar('[Operacion].[usp_Usuario_Insert]', [
+                usuario.primer_nombre, usuario.primer_apellido, usuario.email,
+                usuario.password, usuario.pais or None, usuario.fecha_registro,
+                usuario.estado_cuenta, usuario.rol])
             login_usuario(request, usuario)
             messages.success(request, 'Cuenta creada. Bienvenido a SoundStream.')
             return redirect('web:inicio')
@@ -50,11 +55,12 @@ def crear_playlist(request):
     if request.method == 'POST':
         form = PlaylistForm(request.POST)
         if form.is_valid():
-            playlist = form.save(commit=False)
-            playlist.usuario = get_usuario(request)
-            playlist.save()
-            messages.success(request, f'Playlist "{playlist.nombre}" creada.')
-            return redirect('usuarios:detalle_playlist', playlist_id=playlist.id_playlist)
+            d = form.cleaned_data
+            nuevo_id = sp_scalar('[Operacion].[usp_Playlist_Insert]', [
+                d['nombre'], d['descripcion'] or None, d['tipo_visibilidad'],
+                get_usuario(request).pk])
+            messages.success(request, f'Playlist "{d["nombre"]}" creada.')
+            return redirect('usuarios:detalle_playlist', playlist_id=nuevo_id)
     else:
         form = PlaylistForm()
     return render(request, 'web/playlist_form.html', {'form': form})
@@ -66,8 +72,11 @@ def editar_playlist(request, playlist_id):
     if request.method == 'POST':
         form = PlaylistForm(request.POST, instance=playlist)
         if form.is_valid():
-            form.save()
-            messages.success(request, f'Playlist "{playlist.nombre}" actualizada.')
+            d = form.cleaned_data
+            sp_exec('[Operacion].[usp_Playlist_Update]', [
+                playlist.pk, d['nombre'], d['descripcion'] or None,
+                d['tipo_visibilidad']])
+            messages.success(request, f'Playlist "{d["nombre"]}" actualizada.')
             return redirect('usuarios:mis_playlists')
     else:
         form = PlaylistForm(instance=playlist)
@@ -82,9 +91,8 @@ def editar_playlist(request, playlist_id):
 def eliminar_playlist(request, playlist_id):
     playlist = get_object_or_404(Playlist, pk=playlist_id, usuario=get_usuario(request))
     nombre = playlist.nombre
-    # managed=False no aplica cascade: primero limpiamos la tabla puente.
-    CancionPlaylist.objects.filter(playlist=playlist).delete()
-    playlist.delete()
+    # El SP limpia primero la tabla puente y luego la playlist (no hay cascade).
+    sp_exec('[Operacion].[usp_Playlist_Delete]', [playlist.pk])
     messages.success(request, f'Playlist "{nombre}" eliminada.')
     return redirect('usuarios:mis_playlists')
 
@@ -114,7 +122,7 @@ def agregar_cancion(request, playlist_id):
     playlist = get_object_or_404(Playlist, pk=playlist_id, usuario=get_usuario(request))
     cancion = get_object_or_404(Cancion, pk=request.POST.get('cancion_id'))
     if not CancionPlaylist.objects.filter(playlist=playlist, cancion=cancion).exists():
-        CancionPlaylist.objects.create(playlist=playlist, cancion=cancion)
+        sp_exec('[Operacion].[usp_CancionPlaylist_Insert]', [cancion.pk, playlist.pk])
         messages.success(request, f'"{cancion.titulo}" agregada a la playlist.')
     return redirect('usuarios:detalle_playlist', playlist_id=playlist.id_playlist)
 
@@ -123,6 +131,6 @@ def agregar_cancion(request, playlist_id):
 @require_http_methods(['POST'])
 def quitar_cancion(request, playlist_id, cancion_id):
     playlist = get_object_or_404(Playlist, pk=playlist_id, usuario=get_usuario(request))
-    CancionPlaylist.objects.filter(playlist=playlist, cancion_id=cancion_id).delete()
+    sp_exec('[Operacion].[usp_CancionPlaylist_Delete]', [cancion_id, playlist.pk])
     messages.success(request, 'Cancion quitada de la playlist.')
     return redirect('usuarios:detalle_playlist', playlist_id=playlist.id_playlist)

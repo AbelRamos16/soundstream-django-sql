@@ -610,3 +610,156 @@ footer li { padding: 4px 0; }
         transform: none !important;
     }
 }
+
+/* ----------------- Mini-player (reproductor persistente) ----------------- */
+.player-bar {
+    position: fixed;
+    left: 0; right: 0; bottom: 0;
+    z-index: 9000;
+    background: rgba(16,16,25,0.92);
+    backdrop-filter: blur(18px);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -10px 40px rgba(0,0,0,0.5);
+    transform: translateY(110%);
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.player-bar.visible { transform: translateY(0); }
+.player-inner {
+    max-width: var(--maxw);
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+}
+.player-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 220px;
+}
+.player-meta { min-width: 0; }
+.player-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.player-artist {
+    color: var(--text-dim);
+    font-size: 0.82rem;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.player-btn {
+    background: rgba(255,255,255,0.06);
+    border: 0;
+    color: var(--text);
+    width: 42px; height: 42px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center; justify-content: center;
+    font-size: 1.05rem;
+    flex: 0 0 auto;
+    transition: background 0.2s, transform 0.2s;
+}
+.player-btn.play { background: var(--accent); color: #04130a; }
+.player-btn:hover { transform: scale(1.07); }
+.player-btn.close { width: 34px; height: 34px; font-size: 1.2rem; }
+.player-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 2 1 320px;
+}
+.player-time { color: var(--text-dim); font-size: 0.75rem; min-width: 34px; text-align: center; }
+.player-track {
+    flex: 1;
+    height: 6px;
+    background: rgba(255,255,255,0.12);
+    border-radius: 999px;
+    cursor: pointer;
+    overflow: hidden;
+}
+.player-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    border-radius: 999px;
+    transition: width 0.1s linear;
+}
+/* Ecualizador animado mientras suena */
+.player-eq {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    width: 22px; height: 22px;
+    flex: 0 0 auto;
+}
+.player-eq span {
+    flex: 1;
+    background: var(--accent);
+    height: 30%;
+    border-radius: 2px;
+}
+.player-bar.playing .player-eq span { animation: eq 0.9s ease-in-out infinite; }
+.player-eq span:nth-child(2) { animation-delay: 0.2s; }
+.player-eq span:nth-child(3) { animation-delay: 0.4s; }
+.player-eq span:nth-child(4) { animation-delay: 0.1s; }
+@keyframes eq {
+    0%, 100% { height: 25%; }
+    50% { height: 100%; }
+}
+/* Boton de play de cada track: estados */
+.track .play-mini.loading { background: var(--accent-3); color: #fff; }
+.track .play-mini.playing { background: var(--accent); color: #04130a; }
+@media (max-width: 720px) {
+    .player-progress { flex-basis: 140px; }
+    .player-time { display: none; }
+    .player-inner { gap: 12px; padding: 10px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .player-bar.playing .player-eq span { animation: none; }
+}
+
+/* ----------------- Nav: respiracion y anti-amontonamiento ----------------- */
+/* Los textos de los botones nunca se parten en dos lineas. */
+.btn { white-space: nowrap; }
+/* El nav usa todo el ancho de la pantalla (no se limita a 1240px) para que
+   en monitores anchos los elementos no queden amontonados. */
+.nav .container {
+    max-width: none;
+    padding-left: 36px;
+    padding-right: 36px;
+    gap: 32px;
+}
+.brand { flex: 0 0 auto; }
+.nav-cta { flex: 0 0 auto; }
+
+/* Pantallas medianas/portatiles: compacta el menu y las acciones. */
+@media (max-width: 1320px) {
+    .nav-links { gap: 16px; font-size: 0.88rem; }
+    .nav-cta { gap: 8px; }
+    .nav-cta .btn { padding: 9px 15px; font-size: 0.82rem; }
+}
+
+/* Con sesion de admin hay mas botones: el menu pasa al boton hamburguesa
+   antes para que las acciones no se amontonen. */
+@media (max-width: 1180px) {
+    .nav-admin .nav-links { display: none; }
+    .nav-admin .burger { display: inline-flex; }
+}
+
+/* Menu desplegable (hamburguesa) valido en cualquier breakpoint. */
+.nav-links.open {
+    display: flex;
+    position: absolute;
+    top: 72px; left: 0; right: 0;
+    flex-direction: column;
+    gap: 14px;
+    background: rgba(7,7,11,0.97);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+    z-index: 1500;
+}

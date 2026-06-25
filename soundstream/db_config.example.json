@@ -1,0 +1,18 @@
+{
+  "_comentario": "Copia este archivo a 'db_config.json' y coloca tus datos reales. db_config.json esta ignorado por git para no exponer credenciales.",
+
+  "_ejemplo_autenticacion_windows": "Deja USER y PASSWORD vacios y usa trusted_connection=yes.",
+  "_ejemplo_login_sql": "Quita trusted_connection de OPTIONS y rellena USER y PASSWORD.",
+
+  "ENGINE": "mssql",
+  "NAME": "SoundStreamDB",
+  "HOST": "localhost\\SQLEXPRESS",
+  "PORT": "",
+  "USER": "",
+  "PASSWORD": "",
+  "OPTIONS": {
+    "driver": "ODBC Driver 17 for SQL Server",
+    "trusted_connection": "yes",
+    "extra_params": "TrustServerCertificate=yes;"
+  }
+}

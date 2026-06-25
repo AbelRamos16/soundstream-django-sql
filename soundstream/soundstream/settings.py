@@ -3,7 +3,11 @@ Configuracion de Django para el proyecto SoundStream.
 Fase 4 - Proyecto Integrador.
 """
 
+import json
+import os
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -18,6 +22,7 @@ INSTALLED_APPS = [
 
     'apps.catalogo',
     'apps.operacion',
+    'apps.reportes',
     'apps.usuarios',
     'apps.web',
 ]
@@ -55,24 +60,38 @@ WSGI_APPLICATION = 'soundstream.wsgi.application'
 # ---------------------------------------------------------------------------
 # BASE DE DATOS - SQL Server (Fase 3)
 # ---------------------------------------------------------------------------
-# Cambia 'localhost\\SQLEXPRESS' por tu instancia real.
-# Si usas autenticacion de Windows deja USER y PASSWORD vacios y agrega
-# 'Trusted_Connection': 'yes' en OPTIONS.
+# Por seguridad, los datos de conexion NO se escriben aqui: se leen de un
+# archivo JSON externo que queda fuera del control de versiones
+# (db_config.json, ignorado en .gitignore). Asi las credenciales no se exponen
+# en el codigo. Copia 'db_config.example.json' a 'db_config.json' y ajusta tus
+# datos. La ruta se puede sobreescribir con la variable de entorno
+# SOUNDSTREAM_DB_CONFIG.
+DB_CONFIG_PATH = Path(
+    os.environ.get('SOUNDSTREAM_DB_CONFIG', BASE_DIR / 'db_config.json'))
 
-# Conexion a la instancia local SQL Server Express con autenticacion de Windows.
-# Si prefieres el login SQL del equipo, comenta 'trusted_connection' y agrega
-# 'USER' / 'PASSWORD' (p. ej. AbelRamosLogin). Ajusta HOST a tu instancia.
+if not DB_CONFIG_PATH.exists():
+    raise ImproperlyConfigured(
+        f"No se encontro el archivo de configuracion de la BD: {DB_CONFIG_PATH}\n"
+        "Copia 'db_config.example.json' a 'db_config.json' y coloca tus datos "
+        "de conexion (servidor, base, usuario/clave o autenticacion de Windows)."
+    )
+
+try:
+    with open(DB_CONFIG_PATH, encoding='utf-8') as _f:
+        _db = json.load(_f)
+except (json.JSONDecodeError, OSError) as exc:
+    raise ImproperlyConfigured(
+        f"No se pudo leer '{DB_CONFIG_PATH}': {exc}") from exc
+
 DATABASES = {
     'default': {
-        'ENGINE': 'mssql',
-        'NAME': 'SoundStreamDB',
-        'HOST': r'localhost\SQLEXPRESS',
-        'PORT': '',
-        'OPTIONS': {
-            'driver': 'ODBC Driver 17 for SQL Server',
-            'trusted_connection': 'yes',
-            'extra_params': 'TrustServerCertificate=yes;',
-        },
+        'ENGINE': _db.get('ENGINE', 'mssql'),
+        'NAME': _db['NAME'],
+        'HOST': _db.get('HOST', ''),
+        'PORT': _db.get('PORT', ''),
+        'USER': _db.get('USER', ''),
+        'PASSWORD': _db.get('PASSWORD', ''),
+        'OPTIONS': _db.get('OPTIONS', {}),
     }
 }
 
