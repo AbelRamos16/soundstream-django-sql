@@ -129,18 +129,6 @@ Orden recomendado:
 
 ---
 
-## 📸 Capturas
-
-Puedes colocar aquí capturas de la aplicación.
-
-```text
-assets/screenshots/login.png
-assets/screenshots/home.png
-assets/screenshots/profile.png
-```
-
----
-
 ## 👨‍💻 Autor
 
 **Abel Ramos**
